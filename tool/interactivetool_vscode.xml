@@ -42,11 +42,14 @@
          all server state at the job working directory, which is writable. -->
     <command><![CDATA[
         mkdir -p workspace/inputs &&
+        #import os
         #import re
         #if $inputs and str($inputs) != 'None'
             #for $d in $inputs
+                ## A name that already has an extension ("counts.tsv") is kept; only a
+                ## bare name gets the dataset's Galaxy type added. galaxy-get does the same.
                 #set $name = re.sub('[^\w\-.]', '_', str($d.element_identifier))
-                #if not $name.endswith('.' + str($d.ext))
+                #if not os.path.splitext($name)[1]
                     #set $name = $name + '.' + str($d.ext)
                 #end if
                 ln -sf '$d' 'workspace/inputs/$name' &&

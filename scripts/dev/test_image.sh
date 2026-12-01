@@ -67,7 +67,12 @@ check "GET /other (outside the base path)" "$(curl -s -o /dev/null -w '%{http_co
 check "input link" "$(readlink "$JOB/workspace/inputs/regions.bed")" /jobdir/inputs/dataset_1.dat
 check "workspace README written" "$(ls "$JOB/workspace/README.md" > /dev/null 2>&1 && echo yes)" yes
 check "README leaves out Batch off Google Cloud" "$(grep -c -e 'send it to Batch' -e 'gcloud auth revoke' "$JOB/workspace/README.md" | tr -d ' ')" 1
-check "settings.json written" "$(ls "$JOB/home/data/User/settings.json" > /dev/null 2>&1 && echo yes)" yes
+check "Machine settings.json written" "$(ls "$JOB/home/data/Machine/settings.json" > /dev/null 2>&1 && echo yes)" yes
+# Settings the browser would otherwise take from its own storage: sent in the page.
+page=$(curl -s "http://localhost:$PORT/galaxy/its/ep/1/tok/")
+check "workspace trust is off in the page configuration" "$(echo "$page" | grep -c 'enableWorkspaceTrust&quot;:false')" 1
+check "extension auto-update is off in the page configuration" "$(echo "$page" | grep -c 'extensions.autoUpdate&quot;:false')" 1
+check "the README is the startup editor in the page configuration" "$(echo "$page" | grep -c 'workbench.startupEditor&quot;:&quot;readme')" 1
 finish
 
 echo "== 3. domain mode: Galaxy injects an EMPTY EP_PATH; start.sh must serve from /"

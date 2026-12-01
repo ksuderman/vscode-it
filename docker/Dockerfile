@@ -106,6 +106,22 @@ RUN SUDO_FORCE_REMOVE=yes apt-get purge -y sudo \
     && rm -rf /etc/sudoers /etc/sudoers.d /var/lib/apt/lists/* \
     && find / -xdev -type f -perm /6000 -exec chmod a-s {} +
 
+# Default editor settings that only count as User settings. In the browser, User
+# settings live in the visitor's browser storage, so nothing the session writes
+# on the server can set them (start.sh covers the rest through the server's
+# Machine settings). The page the server sends does accept a
+# "configurationDefaults" block, but the server has no flag for it, so add it to
+# the page configuration the server builds. Without this the pre-installed
+# extensions update themselves at the start of every session, to versions this
+# image was never tested with. The startup editor is here as well: the Machine
+# settings reach the browser only after it has already chosen what to open, so
+# from there the workspace README would not open on a first visit. The grep fails the build if a new editor version
+# no longer has the text being extended.
+RUN f=/home/.openvscode-server/out/server-main.js \
+    && grep -q 'enableWorkspaceTrust:!this.f.args\["disable-workspace-trust"\]' "$f" \
+    && sed -i 's/enableWorkspaceTrust:!this.f.args\["disable-workspace-trust"\]/&,configurationDefaults:{"workbench.startupEditor":"readme","extensions.autoUpdate":false,"extensions.autoCheckUpdates":false}/' "$f" \
+    && grep -q 'configurationDefaults:{"workbench.startupEditor":"readme"' "$f"
+
 COPY start.sh /opt/galaxy-vscode/start.sh
 COPY bin/ /opt/galaxy-vscode/bin/
 RUN chmod -R a+rX /opt/galaxy-vscode

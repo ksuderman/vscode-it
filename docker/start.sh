@@ -26,7 +26,7 @@ WORKSPACE="$JOB_DIR/workspace"
 export HOME="$JOB_DIR/home"
 export MAMBA_ROOT_PREFIX="$HOME/micromamba"
 
-mkdir -p "$HOME/data/User" "$HOME/server" "$WORKSPACE/inputs" "$WORKSPACE/outputs"
+mkdir -p "$HOME/data/Machine" "$HOME/server" "$WORKSPACE/inputs" "$WORKSPACE/outputs"
 
 # Shell for the integrated terminal.
 cat > "$HOME/.bashrc" <<EOF
@@ -39,19 +39,21 @@ alias ll='ls -l'
 EOF
 echo 'source ~/.bashrc' > "$HOME/.bash_profile"
 
-# Editor defaults, written once so a user's own changes during the session win.
-if [[ ! -e "$HOME/data/User/settings.json" ]]; then
-    cat > "$HOME/data/User/settings.json" <<EOF
+# Editor defaults, written once so a change made during the session wins. They go
+# in the server's Machine settings: the browser version of VS Code keeps User
+# settings in the browser's own storage and never reads a User/settings.json on
+# the server. Settings that VS Code only accepts as User settings cannot be set
+# here: workspace trust and telemetry are switched off on the command line below,
+# and extension auto-update and the startup editor (the workspace README) are set
+# in the Dockerfile.
+if [[ ! -e "$HOME/data/Machine/settings.json" ]]; then
+    cat > "$HOME/data/Machine/settings.json" <<EOF
 {
     "python.defaultInterpreterPath": "/usr/bin/python3",
     "r.rpath.linux": "${R_ENV:-/opt/conda/envs/r}/bin/R",
     "r.rterm.linux": "${R_ENV:-/opt/conda/envs/r}/bin/R",
     "r.plot.useHttpgd": true,
-    "telemetry.telemetryLevel": "off",
-    "workbench.startupEditor": "readme",
-    "workbench.tips.enabled": false,
-    "extensions.autoUpdate": false,
-    "security.workspace.trust.enabled": false
+    "workbench.tips.enabled": false
 }
 EOF
 fi
@@ -373,4 +375,5 @@ exec /home/.openvscode-server/bin/openvscode-server \
     --user-data-dir "$HOME/data" \
     --extensions-dir "${GALAXY_VSCODE_EXTENSIONS:-/opt/openvscode-server/extensions}" \
     --disable-telemetry \
+    --disable-workspace-trust \
     --default-folder "$WORKSPACE"

@@ -6,6 +6,8 @@ Usage: galaxy-get <dataset> [destination]
 <dataset> is a history item number (the "3" in "3: my.fasta"), a dataset id or an
 exact dataset name. When several datasets share a name the newest one is used.
 <destination> is a directory (default: the current directory) or a file path.
+The file keeps the dataset's name; a name without an extension gets the dataset's
+Galaxy type added ("Filter on data 3" is saved as "Filter on data 3.tabular").
 
 Uses GALAXY_URL, API_KEY and HISTORY_ID, which Galaxy sets for the session.
 """
@@ -50,8 +52,10 @@ def main(argv):
         fail(f"dataset {dataset['hid']}: {dataset['name']} is in state '{dataset['state']}', not 'ok'")
 
     name = dataset["name"]
+    # A name that already has an extension ("samples.tsv") is kept as it is; only a
+    # bare name ("Filter on data 3") gets the dataset's Galaxy type added.
     ext = dataset.get("extension") or dataset.get("file_ext")
-    if ext and not name.endswith(f".{ext}"):
+    if ext and not os.path.splitext(name)[1]:
         name = f"{name}.{ext}"
     destination = argv[2] if len(argv) > 2 else "."
     path = os.path.join(destination, name) if os.path.isdir(destination) else destination

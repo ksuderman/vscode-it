@@ -101,7 +101,7 @@ extraFileMappings:
                languageserver/IRkernel, micromamba, the Google Cloud CLI, the Python,
                Jupyter and R extensions, start.sh and the galaxy-get/galaxy-put helpers. -->
           <requirements>
-              <container type="docker">ksuderman/galaxy-vscode:1.105.1-10</container>
+              <container type="docker">ksuderman/galaxy-vscode:1.105.1-13</container>
           </requirements>
           <entry_points>
               <!-- Path-based or domain-based, see scripts/render_helm.py --mode.
@@ -134,11 +134,14 @@ extraFileMappings:
                all server state at the job working directory, which is writable. -->
           <command><![CDATA[
               mkdir -p workspace/inputs &&
+              #import os
               #import re
               #if $inputs and str($inputs) != 'None'
                   #for $d in $inputs
+                      ## A name that already has an extension ("counts.tsv") is kept; only a
+                      ## bare name gets the dataset's Galaxy type added. galaxy-get does the same.
                       #set $name = re.sub('[^\w\-.]', '_', str($d.element_identifier))
-                      #if not $name.endswith('.' + str($d.ext))
+                      #if not os.path.splitext($name)[1]
                           #set $name = $name + '.' + str($d.ext)
                       #end if
                       ln -sf '$d' 'workspace/inputs/$name' &&
