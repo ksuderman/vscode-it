@@ -99,9 +99,9 @@ extraFileMappings:
           <description>Visual Studio Code in the browser</description>
           <!-- gitpod/openvscode-server plus python3/bioblend/ipykernel, R with
                languageserver/IRkernel, micromamba, the Google Cloud CLI, the Python,
-               Jupyter and R extensions, start.sh and the galaxy-get/galaxy-put helpers. -->
+               Jupyter and R extensions, start.sh and the galaxy-get/galaxy-put/galaxy-run, batch and bucket helpers. -->
           <requirements>
-              <container type="docker">ksuderman/galaxy-vscode:1.105.1-13</container>
+              <container type="docker">ksuderman/galaxy-vscode:1.105.1-16</container>
           </requirements>
           <entry_points>
               <!-- Path-based or domain-based, see scripts/render_helm.py --mode.
@@ -119,7 +119,7 @@ extraFileMappings:
                    serve from it because the proxy forwards the request path unchanged. -->
               <environment_variable name="EP_PATH" inject="entry_point_path_for_label">vscode</environment_variable>
               <!-- Galaxy access from the integrated terminal (bioblend, galaxy-get,
-                   galaxy-put). GALAXY_URL is galaxy_infrastructure_url, which the job
+                   galaxy-put, galaxy-run). GALAXY_URL is galaxy_infrastructure_url, which the job
                    destination may override (the TPV rule below); API_KEY is created
                    for the user if they have none. -->
               <environment_variable name="GALAXY_URL">$__galaxy_url__</environment_variable>
@@ -176,8 +176,10 @@ extraFileMappings:
       server and an IRkernel for notebooks, ``micromamba`` for conda packages, ``git``
       and the Google Cloud CLI. ``GALAXY_URL``, ``API_KEY`` and
       ``HISTORY_ID`` are set, and ``galaxy-get <dataset>`` / ``galaxy-put <file>`` move
-      data between the history and the workspace. ``batch run <command>`` sends a
-      command to Google Cloud Batch, using the bucket named on this form. The
+      data between the history and the workspace. ``galaxy-run <tool> name=value ...``
+      runs a Galaxy tool on datasets in the history. ``batch run <command>`` sends a
+      command to Google Cloud Batch, using the bucket named on this form, and
+      ``bucket ls``, ``bucket put`` and ``bucket get`` list and copy files in that bucket. The
       workspace ``README.md`` has the details.
           ]]></help>
       </tool>

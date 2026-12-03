@@ -46,14 +46,18 @@ echo "== image: $IMG"
 docker inspect "$IMG" --format 'Entrypoint={{json .Config.Entrypoint}} Cmd={{json .Config.Cmd}} User={{.Config.User}}' || exit 1
 
 echo "== 1. a command passed to docker run must execute (not be swallowed)"
-out=$(docker run --rm $P "$IMG" /bin/sh -c 'echo COMMAND-RAN; for c in python3 R gcloud micromamba conda-pack batch; do command -v $c; done | wc -l')
+out=$(docker run --rm $P "$IMG" /bin/sh -c 'echo COMMAND-RAN; for c in python3 R gcloud micromamba conda-pack batch galaxy-run bucket; do command -v $c; done | wc -l')
 check "command ran" "$(echo "$out" | head -1)" COMMAND-RAN
-check "python3, R, gcloud, micromamba, conda-pack, batch on PATH" "$(echo "$out" | tail -1 | tr -d ' ')" 6
+check "python3, R, gcloud, micromamba, conda-pack, batch, galaxy-run, bucket on PATH" "$(echo "$out" | tail -1 | tr -d ' ')" 8
 out=$(docker run --rm $P -e GALAXY_BATCH_BUCKET=gs://b -e GALAXY_BATCH_PROJECT=p -e GALAXY_BATCH_REGION=r "$IMG" \
     /bin/sh -c 'batch run --dry-run --cpus 2 Rscript x.R | grep -c -e "\"imageUri\": \"$GALAXY_VSCODE_IMAGE\"" -e "\"cpuMilli\": 2000"')
 check "batch run --dry-run uses this image and the requested CPUs" "$out" 2
 out=$(docker run --rm $P "$IMG" python3 -c 'import bioblend, ipykernel, numpy, pandas, scipy, sklearn, matplotlib, seaborn; print("IMPORTS-OK")' 2>&1 | tail -1)
 check "python data stack imports" "$out" IMPORTS-OK
+out=$(docker run --rm $P "$IMG" /bin/sh -c 'python3 -c "import sys; print(\"%d.%d\" % sys.version_info[:2])"; jupyter kernelspec list | grep -c -E "^ *(python3|ir) "; gcloud --version > /dev/null 2>&1 && echo gcloud-ok' 2>/dev/null | tr '\n' ' ')
+check "Python 3.13, python3 and ir kernels registered, gcloud still runs" "$out" "3.13 2 gcloud-ok "
+out=$(docker run --rm $P --user 10001:10001 -e HOME=/tmp/h "$IMG" /bin/sh -c 'mkdir -p /tmp/h && pip install --quiet --no-warn-script-location cowsay > /dev/null 2>&1; python3 -c "import cowsay; print(cowsay.__file__.split(\"/lib/\")[0])"' 2>&1 | tail -1)
+check "pip install as the session user lands in the user's home" "$out" /tmp/h/.local
 
 echo "== 1b. no route to root, including for uid 1000 (the base image's sudo user)"
 out=$(docker run --rm $P --user 1000:1000 "$IMG" /bin/sh -c 'command -v sudo; find / -xdev -type f -perm /6000 2>/dev/null; echo END' | tr '\n' ' ')
@@ -73,6 +77,11 @@ page=$(curl -s "http://localhost:$PORT/galaxy/its/ep/1/tok/")
 check "workspace trust is off in the page configuration" "$(echo "$page" | grep -c 'enableWorkspaceTrust&quot;:false')" 1
 check "extension auto-update is off in the page configuration" "$(echo "$page" | grep -c 'extensions.autoUpdate&quot;:false')" 1
 check "the README is the startup editor in the page configuration" "$(echo "$page" | grep -c 'workbench.startupEditor&quot;:&quot;readme')" 1
+# A proxy's default port must not end up in the address the browser is given
+# (notebook output breaks when it does); any other port must.
+fwd() { curl -s -H 'X-Forwarded-Host: galaxy.example.org' -H "X-Forwarded-Port: $1" "http://localhost:$PORT/galaxy/its/ep/1/tok/" | grep -o 'remoteAuthority&quot;:&quot;[^&]*' | cut -d';' -f3; }
+check "forwarded port 443 is left out of the server address" "$(fwd 443)" galaxy.example.org
+check "forwarded port 8443 is kept in the server address" "$(fwd 8443)" galaxy.example.org:8443
 finish
 
 echo "== 3. domain mode: Galaxy injects an EMPTY EP_PATH; start.sh must serve from /"

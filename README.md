@@ -51,7 +51,7 @@ Nothing installs them for you.
 `--tool-path` is Galaxy's `tool_path`, usually `<galaxy root>/tools`. The
 installer writes `<tool-path>/interactive/vscode/` and prints the remaining
 steps. Add `--container IMAGE` to use an image other than the default
-`ksuderman/galaxy-vscode:1.105.1-13`.
+`ksuderman/galaxy-vscode:1.105.1-16`.
 
 To install by hand, copy `tool/` to that directory and edit the tokens in
 `macros.xml`:
@@ -189,18 +189,31 @@ workspace, editor settings, installed extensions and conda environments.
 ### Moving data during a session
 
 The integrated terminal has `GALAXY_URL`, `API_KEY` and `HISTORY_ID` set, and
-two helpers that use them:
+three helpers that use them:
 
     galaxy-get <dataset> [destination]    # copy a dataset from the history
     galaxy-put <file> [<file> ...]        # upload files to the history now
+    galaxy-run <tool> [name=value ...]    # run a Galaxy tool on history datasets
 
 `<dataset>` is a history item number (the "3" in "3: my.fasta"), a dataset id
 or an exact dataset name. `bioblend` is installed for anything else.
 
+`galaxy-run` starts an ordinary Galaxy job and waits for it. `<tool>` is a tool
+id or the tool's exact name, and a value that starts with `@` is a dataset in
+the history:
+
+    galaxy-run --show Filter1             # list the tool's parameters
+    galaxy-run Filter1 input=@result.tsv cond='c6<0.05' header_lines=1 --get
+
+`--get` copies the outputs to the current directory when the job is done.
+Collections are not supported as inputs.
+
 ### Software
 
-- `python3` with `bioblend` and `ipykernel`. Notebooks (`.ipynb`) run with the
-  pre-installed Jupyter extension; select `/usr/bin/python3` as the kernel.
+- `python3` (Python 3.13, from conda-forge) with `bioblend` and `ipykernel`.
+  Notebooks (`.ipynb`) run with the pre-installed Jupyter extension; select the
+  "Python 3.13" kernel (`/opt/conda/envs/py/bin/python`). `pip install
+  <package>` adds a package for the session.
   `numpy`, `pandas`, `scipy`, `scikit-learn`, `matplotlib` and `seaborn` are
   installed for it.
 - R with `languageserver`, `IRkernel` (the "R" notebook kernel) and `httpgd`
@@ -261,6 +274,21 @@ work.tar.gz` to save it and `galaxy-get work.tar.gz` to fetch it back.
 
 Archives of large environments, R and Bioconductor ones in particular, can be
 a gigabyte or more.
+
+### Files in a bucket
+
+On a Galaxy on Google Cloud, `bucket` is a short form of the `gcloud storage`
+commands for listing and copying:
+
+    bucket ls [-l] [-r] [<path>]                 # list a folder (default: the top)
+    bucket put <file> ... [--to <path>]          # copy files or directories to the bucket
+    bucket get <path> ... [--to <directory>]     # copy files or folders from the bucket
+    bucket cat <path>                            # print a file
+
+A path is a place in the bucket named on the tool form (`GALAXY_BATCH_BUCKET`).
+Write another bucket in full (`gs://other-bucket/...`) or pass `--bucket
+<name>`. Each `gcloud storage` command is printed before it runs, and anything
+else, such as deleting, is left to `gcloud storage` itself.
 
 ### Run an analysis here, or send it to Batch
 
@@ -463,7 +491,7 @@ pulled a tag will not see it change. Then pass the image to `install.sh
 both modes. To try the image by hand:
 
     docker run --rm -e EP_PATH=/galaxy/interactivetool/ep/1/t -w /jobdir -v $PWD:/jobdir \
-        --user 10001:10001 -p 3000:3000 ksuderman/galaxy-vscode:1.105.1-13
+        --user 10001:10001 -p 3000:3000 ksuderman/galaxy-vscode:1.105.1-16
     # open http://localhost:3000/galaxy/interactivetool/ep/1/t/
     # domain mode: -e EP_PATH=/ and open http://localhost:3000/
 

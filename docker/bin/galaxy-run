@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Run a Galaxy tool on datasets in the current history.
+
+Usage: galaxy-run <tool> [name=value ...] [--get] [--no-wait] [--dry-run]
+       galaxy-run --show <tool>
+
+<tool> is a tool id ("Filter1") or the tool's exact name ("Filter"). Each
+name=value sets one of the tool's parameters; run "galaxy-run --show <tool>" to
+list them. A value that starts with "@" is a dataset in the current history: a
+history item number, a dataset id or an exact dataset name, as for galaxy-get.
+Write "@@" for a value that really starts with "@". Repeat a name to pass
+several values to one parameter.
+
+    galaxy-run Filter1 input=@de_results.tsv cond='c6<0.05' header_lines=1
+    galaxy-run Cut1 input=@7 columnList=c1,c2,c6 delimiter=T --get
+
+Parameters inside a conditional, a section or a repeat are written the way
+--show prints them, for example "cond|type=x" or "queries_0|input2=@4".
+
+The job is an ordinary Galaxy job: it appears in the history and runs wherever
+Galaxy sends it. galaxy-run waits for it and prints its states.
+
+  --show      list the tool's parameters and defaults; nothing is run
+  --get       when the job is done, copy its outputs to the current directory
+  --no-wait   submit the job and return
+  --dry-run   print what would be sent to Galaxy; nothing is run
+
+Uses GALAXY_URL, API_KEY and HISTORY_ID, which Galaxy sets for the session.
+"""
+
+import argparse
+import json
+import os
+import sys
+import time
+
+from bioblend import ConnectionError
+from bioblend.galaxy import GalaxyInstance
+
+DONE = ("ok", "error", "deleted", "failed", "stopped")
+
+
+def fail(message):
+    print(f"galaxy-run: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
+def galaxy_message(error):
+    """The reason Galaxy gave for refusing a request, without the rest of the reply."""
+    try:
+        return json.loads(error.body)["err_msg"]
+    except Exception:
+        return str(error).split(": {", 1)[0][:300]
+
+
+def find_tool(gi, wanted):
+    try:
+        return gi.tools.show_tool(wanted, io_details=True)
+    except ConnectionError:
+        pass
+    named = [t for t in gi.tools.get_tools(name=wanted) if t.get("name") == wanted]
+    if not named:
+        fail(f"this Galaxy has no tool with the id or name '{wanted}'")
+    if len({t["id"] for t in named}) > 1:
+        ids = "\n".join(f"  {t['id']}" for t in named)
+        fail(f"several tools are named '{wanted}'; use one of these ids:\n{ids}")
+    return gi.tools.show_tool(named[0]["id"], io_details=True)
+
+
+def parameters(inputs, prefix="", note=""):
+    """Yield (name to use on the command line, parameter, note) for every parameter."""
+    for p in inputs:
+        kind, name = p.get("type"), prefix + p.get("name", "")
+        if kind == "conditional":
+            test = p["test_param"]
+            yield f"{name}|{test['name']}", test, note
+            for case in p.get("cases", []):
+                when = f"when {name}|{test['name']}={case['value']}"
+                yield from parameters(case.get("inputs", []), f"{name}|", when)
+        elif kind == "repeat":
+            yield from parameters(p.get("inputs", []), f"{name}_0|", note or "repeat: _0, _1, ...")
+        elif kind == "section":
+            yield from parameters(p.get("inputs", []), f"{name}|", note)
+        elif "name" in p:
+            yield name, p, note
+
+
+def describe(p):
+    kind = p.get("type", "")
+    if kind in ("data", "data_collection"):
+        what = "dataset" if kind == "data" else "collection (not supported by galaxy-run)"
+        formats = ",".join(p.get("extensions") or [])
+        return f"{what}{', several allowed' if p.get('multiple') else ''}{': ' + formats if formats else ''}"
+    text = kind
+    if kind == "select" and p.get("options"):
+        text += " (" + ", ".join(str(o[1]) for o in p["options"][:12]) + (", ..." if len(p["options"]) > 12 else "") + ")"
+    value = p.get("value")
+    if value not in (None, "", []) and not isinstance(value, dict):
+        text += f", default {value}"
+    if p.get("optional"):
+        text += ", optional"
+    return text
+
+
+def show(tool):
+    print(f"{tool['name']} ({tool['id']}, version {tool['version']})")
+    if tool.get("description"):
+        print(tool["description"])
+    rows = list(parameters(tool.get("inputs", [])))
+    if not rows:
+        print("no parameters")
+        return
+    width = min(max(len(name) for name, _, _ in rows), 40)
+    for name, p, note in rows:
+        label = p.get("label") or p.get("help") or ""
+        print(f"  {name:<{width}}  {describe(p)}")
+        for extra in (label, note):
+            if extra:
+                print(f"  {'':<{width}}    {extra}")
+
+
+def find_dataset(contents, target):
+    if target.isdigit():
+        hits = [d for d in contents if d["hid"] == int(target)]
+    else:
+        hits = [d for d in contents if d["id"] == target] or [d for d in contents if d["name"] == target]
+    if not hits:
+        fail(f"no dataset '{target}' in the current history; add a file first with: galaxy-put <file>")
+    return max(hits, key=lambda d: d["hid"])
+
+
+def build_inputs(gi, history_id, pairs):
+    inputs, datasets, contents = {}, [], None
+    for pair in pairs:
+        name, sep, value = pair.partition("=")
+        if not sep or not name:
+            fail(f"'{pair}' is not name=value")
+        if value.startswith("@@"):
+            value = value[1:]
+        elif value.startswith("@"):
+            if contents is None:
+                contents = gi.histories.show_history(history_id, contents=True, deleted=False, types=["dataset"])
+            dataset = find_dataset(contents, value[1:])
+            datasets.append(dataset)
+            value = {"src": "hda", "id": dataset["id"]}
+        if name in inputs:
+            inputs[name] = (inputs[name] if isinstance(inputs[name], list) else [inputs[name]]) + [value]
+        else:
+            inputs[name] = value
+    return inputs, datasets
+
+
+def save_name(dataset):
+    # Same rule as galaxy-get: a name without an extension gets the Galaxy type added.
+    name = dataset["name"].replace("/", "_")
+    ext = dataset.get("extension") or dataset.get("file_ext")
+    return f"{name}.{ext}" if ext and not os.path.splitext(name)[1] else name
+
+
+def main(argv):
+    if len(argv) < 2 or argv[1] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 2 if len(argv) < 2 else 0
+    parser = argparse.ArgumentParser(prog="galaxy-run", add_help=False)
+    parser.add_argument("tool")
+    parser.add_argument("pairs", nargs="*")
+    for flag in ("--show", "--get", "--no-wait", "--dry-run"):
+        parser.add_argument(flag, action="store_true")
+    args = parser.parse_intermixed_args(argv[1:])
+
+    try:
+        url, key, history_id = (os.environ[v] for v in ("GALAXY_URL", "API_KEY", "HISTORY_ID"))
+    except KeyError as e:
+        fail(f"{e.args[0]} is not set; this helper only works inside the Galaxy VS Code tool")
+    gi = GalaxyInstance(url=url, key=key)
+
+    tool = find_tool(gi, args.tool)
+    if args.show:
+        show(tool)
+        return 0
+
+    inputs, datasets = build_inputs(gi, history_id, args.pairs)
+    print(f"tool:   {tool['name']} ({tool['id']}, version {tool['version']})")
+    for d in datasets:
+        print(f"input:  {d['hid']}: {d['name']}")
+    if args.dry_run:
+        print(json.dumps(inputs, indent=2))
+        return 0
+
+    for d in datasets:  # a file that was only just uploaded: let Galaxy finish reading it
+        while (state := gi.datasets.show_dataset(d["id"])["state"]) not in DONE:
+            time.sleep(2)
+        if state != "ok":
+            fail(f"dataset {d['hid']}: {d['name']} is in state '{state}', not 'ok'")
+
+    try:
+        run = gi.tools.run_tool(history_id, tool["id"], inputs)
+    except ConnectionError as e:
+        if e.status_code != 400:
+            raise
+        fail(f"Galaxy did not accept the parameters: {galaxy_message(e)}\n"
+             f"List the tool's parameters with: galaxy-run --show {args.tool}")
+    jobs, outputs = run.get("jobs", []), run.get("outputs", [])
+    if not jobs:
+        fail("Galaxy accepted the request but started no job")
+    job_id = jobs[0]["id"]
+    print(f"job:    {job_id}")
+    for o in outputs:
+        print(f"output: {o['hid']}: {o['name']}")
+    if args.no_wait:
+        return 0
+
+    state = None
+    while state not in DONE:
+        time.sleep(3)
+        current = gi.jobs.get_state(job_id)
+        if current != state:
+            print(f"        {current}")
+            state = current
+    if state != "ok":
+        stderr = (gi.jobs.show_job(job_id, full_details=True).get("stderr") or "").strip()
+        fail(f"the job ended in state '{state}'" + (f":\n{stderr[-1500:]}" if stderr else "; look at it in the history"))
+
+    if args.get:
+        for o in outputs:
+            path = save_name(gi.datasets.show_dataset(o["id"]))
+            gi.datasets.download_dataset(o["id"], file_path=path, use_default_filename=False)
+            print(f"saved:  {path}")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv))
+    except ConnectionError as e:
+        # Typically GALAXY_URL is Galaxy's public address and that address does not
+        # accept API keys from here (behind Terra it only admits browser sessions).
+        fail(f"Galaxy at {os.environ.get('GALAXY_URL')} refused the request: {galaxy_message(e)}\n"
+             "If that address is not reachable from this session, the Galaxy administrator needs to set\n"
+             "galaxy_infrastructure_url for interactive tools to an address inside the cluster.")

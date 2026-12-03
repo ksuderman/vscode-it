@@ -49,11 +49,14 @@ echo 'source ~/.bashrc' > "$HOME/.bash_profile"
 if [[ ! -e "$HOME/data/Machine/settings.json" ]]; then
     cat > "$HOME/data/Machine/settings.json" <<EOF
 {
-    "python.defaultInterpreterPath": "/usr/bin/python3",
+    "python.defaultInterpreterPath": "/opt/conda/envs/py/bin/python",
     "r.rpath.linux": "${R_ENV:-/opt/conda/envs/r}/bin/R",
     "r.rterm.linux": "${R_ENV:-/opt/conda/envs/r}/bin/R",
     "r.plot.useHttpgd": true,
-    "workbench.tips.enabled": false
+    "workbench.tips.enabled": false,
+    "chat.disableAIFeatures": true,
+    "chat.commandCenter.enabled": false,
+    "workbench.secondarySideBar.defaultVisibility": "hidden"
 }
 EOF
 fi
@@ -94,11 +97,20 @@ Open a terminal (Terminal > New Terminal). These variables are set:
 - `API_KEY` is your Galaxy API key.
 - `HISTORY_ID` is the history this tool was launched from.
 
-Two helpers use them:
+Three helpers use them:
 
 ```
 galaxy-get <dataset>  [destination]   # copy a dataset from the history here
 galaxy-put <file> [<file> ...]        # upload files to the history now
+galaxy-run <tool> [name=value ...]    # run a Galaxy tool on history datasets
+```
+
+`galaxy-run` starts an ordinary Galaxy job and waits for it. `<tool>` is a tool
+id or the tool's exact name; a value that starts with `@` is a dataset in the
+history. `galaxy-run --show <tool>` lists the tool's parameters:
+
+```
+galaxy-run Filter1 input=@result.tsv cond='c6<0.05' header_lines=1 --get
 ```
 
 `<dataset>` is a history item number (the "3" in "3: my.fasta"), a dataset id
@@ -112,8 +124,10 @@ print(gi.histories.show_history(os.environ["HISTORY_ID"])["name"])'
 
 ## What is installed
 
-- `python3` with `bioblend` and `ipykernel`, so `.ipynb` notebooks run with the
-  pre-installed Jupyter extension. Select `/usr/bin/python3` as the kernel.
+- `python3` (Python 3.13) with `bioblend` and `ipykernel`, so `.ipynb` notebooks
+  run with the pre-installed Jupyter extension. Select the "Python 3.13" kernel
+  (`/opt/conda/envs/py/bin/python`). `pip install <package>` adds a package for
+  this session.
   `numpy`, `pandas`, `scipy`, `scikit-learn`, `matplotlib` and `seaborn` are
   installed for it.
 - `R` and `Rscript` (conda-forge) with `languageserver` for the pre-installed R
@@ -182,6 +196,21 @@ If you sign in as yourself instead (`gcloud auth login`), run
 `gcloud auth revoke` before you stop the tool. Your Google credentials are
 saved in this session's files, which stay on the Galaxy server for a while
 after the session ends.
+
+## Files in a bucket
+
+`bucket` is a short form of the `gcloud storage` commands for listing and
+copying. Paths are places in the bucket named on the tool form; write another
+bucket in full (`gs://other-bucket/...`) or pass `--bucket <name>`.
+
+```
+bucket ls [-l] [-r] [<path>]                 # list a folder (default: the top)
+bucket put <file> ... [--to <path>]          # copy files or directories to the bucket
+bucket get <path> ... [--to <directory>]     # copy files or folders from the bucket
+bucket cat <path>                            # print a file
+```
+
+Each `gcloud storage` command is printed before it runs.
 
 ## Run an analysis here, or send it to Batch
 

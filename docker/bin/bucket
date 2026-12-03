@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""List and copy files in a Google Cloud Storage bucket.
+
+Usage: bucket ls  [-l] [-r] [<path>]
+       bucket put <file> [<file> ...] [--to <path>]
+       bucket get <path> [<path> ...] [--to <directory>]
+       bucket cat <path>
+
+ls    lists a folder in the bucket (default: the top). -l adds sizes and
+      dates, -r lists everything below as well.
+put   copies files or directories to the bucket. --to names a folder in the
+      bucket (end it with "/") or, for one file, a new name.
+get   copies files or folders from the bucket to a directory (default: the
+      current one).
+cat   prints a file.
+
+A <path> is a place in this session's bucket, such as "results/table.tsv".
+Another bucket is written in full: "gs://other-bucket/results/table.tsv".
+
+The bucket is the one named on the tool form (GALAXY_BATCH_BUCKET). Use
+--bucket <name> to name another one for this command.
+
+These are short forms of "gcloud storage" commands; each one is printed before
+it runs. For anything else, such as deleting, use gcloud storage directly.
+"""
+
+import argparse
+import os
+import subprocess
+import sys
+
+
+def fail(message):
+    print(f"bucket: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
+def url(bucket, path):
+    """The gs:// address of a path in the bucket; a full gs:// address is kept."""
+    if path.startswith("gs://"):
+        return path
+    if not bucket:
+        fail("no bucket; fill in the bucket on the tool form, set GALAXY_BATCH_BUCKET, "
+             "pass --bucket or write the full gs:// address")
+    return f"gs://{bucket}/{path.lstrip('/')}"
+
+
+def gcloud(*args):
+    command = ["gcloud", "storage", *args]
+    print("+ " + " ".join(command), file=sys.stderr)
+    try:
+        return subprocess.run(command).returncode
+    except FileNotFoundError:
+        fail("gcloud is not installed here")
+
+
+def main(argv):
+    if len(argv) < 2 or argv[1] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 2 if len(argv) < 2 else 0
+    parser = argparse.ArgumentParser(prog="bucket", add_help=False)
+    parser.add_argument("action", choices=("ls", "put", "get", "cat"))
+    parser.add_argument("paths", nargs="*")
+    parser.add_argument("--bucket", default=os.environ.get("GALAXY_BATCH_BUCKET", ""))
+    parser.add_argument("--to")
+    parser.add_argument("-l", action="store_true")
+    parser.add_argument("-r", action="store_true")
+    args = parser.parse_intermixed_args(argv[1:])
+
+    bucket = args.bucket.strip()
+    bucket = (bucket[5:] if bucket.startswith("gs://") else bucket).strip("/")
+    paths = args.paths
+
+    if args.action == "ls":
+        if len(paths) > 1:
+            fail("ls takes one path")
+        target = url(bucket, paths[0] if paths else "")
+        flags = (["--long"] if args.l else []) + (["--recursive"] if args.r else [])
+        return gcloud("ls", *flags, target)
+
+    if not paths:
+        fail(f"{args.action} needs at least one {'file' if args.action == 'put' else 'path'}")
+
+    if args.action == "cat":
+        if len(paths) > 1:
+            fail("cat takes one path")
+        return gcloud("cat", url(bucket, paths[0]))
+
+    if args.action == "put":
+        missing = [p for p in paths if not os.path.exists(p)]
+        if missing:
+            fail(f"no such file: {', '.join(missing)}")
+        to = args.to or ""
+        if len(paths) > 1 and to and not to.endswith("/"):
+            to += "/"  # several files can only go into a folder
+        flags = ["--recursive"] if any(os.path.isdir(p) for p in paths) else []
+        return gcloud("cp", *flags, *paths, url(bucket, to))
+
+    # get: --recursive also copies a single file, so a folder needs no extra flag
+    destination = args.to or "."
+    if (len(paths) > 1 or destination.endswith("/")) and not os.path.isdir(destination):
+        os.makedirs(destination, exist_ok=True)
+    return gcloud("cp", "--recursive", *(url(bucket, p) for p in paths), destination)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

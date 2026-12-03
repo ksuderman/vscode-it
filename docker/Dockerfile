@@ -6,9 +6,10 @@
 # do analysis in the IDE and to move data between the workspace, the history and
 # (on Terra) the workspace bucket:
 #
-#   - python3 with bioblend (Galaxy API), ipykernel (run .ipynb files with the
-#     Jupyter extension) and the usual data stack: numpy, pandas, scipy,
-#     scikit-learn, matplotlib, seaborn
+#   - Python 3.13 from conda-forge with bioblend (Galaxy API), ipykernel (run
+#     .ipynb files with the Jupyter extension) and the usual data stack: numpy,
+#     pandas, scipy, scikit-learn, matplotlib, seaborn. The base image's own
+#     python3 (3.10, Ubuntu 22.04) stays for the Google Cloud CLI only.
 #   - micromamba for conda-forge / bioconda packages, and conda-pack to archive
 #     an environment so it can be restored in a later session
 #   - R from conda-forge with languageserver (R extension), IRkernel (R notebooks
@@ -18,7 +19,7 @@
 #     is the workspace pet service account. No credentials are mounted or copied.
 #   - the Python, Jupyter and R extensions, pre-installed from Open VSX
 #   - start.sh, which sets up HOME, the workspace README, the server flags, and
-#     the galaxy-get / galaxy-put helpers
+#     the galaxy-get / galaxy-put / galaxy-run helpers
 #   - batch, which sends a command to Google Cloud Batch and fetches its results
 #
 # Galaxy runs the pod/container as the Galaxy job uid with the tool command as
@@ -44,8 +45,6 @@ RUN apt-get update \
         less \
         nano \
         python3 \
-        python3-pip \
-        python3-venv \
         unzip \
     && curl -fsSL https://packages.cloud.google.com/apt/doc/apt-key.gpg \
         | gpg --dearmor -o /usr/share/keyrings/cloud.google.gpg \
@@ -55,20 +54,43 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends google-cloud-cli \
     && rm -rf /var/lib/apt/lists/*
 
-# jupyter_client provides `jupyter kernelspec`, which IRkernel's installspec needs
-# and which the Jupyter extension uses to find kernels.
-RUN pip3 install --no-cache-dir bioblend ipykernel jupyter_client \
-        numpy pandas scipy scikit-learn matplotlib seaborn \
-        conda-pack
-
 # micromamba: a single static binary. The environments root for users' own
 # environments is set per session by start.sh (MAMBA_ROOT_PREFIX under the job's
 # HOME).
 RUN curl -fsSL https://micro.mamba.pm/api/micromamba/linux-64/latest \
         | tar -xj -C /usr/local/bin --strip-components=1 bin/micromamba
 
+# Python for the terminal, the helpers and notebooks: a current version from
+# conda-forge in a system-wide environment, because the base image (Ubuntu
+# 22.04) only has 3.10. jupyter_client provides `jupyter kernelspec`, which
+# IRkernel's installspec needs and which the Jupyter extension uses to find
+# kernels.
+#
+# Only the commands linked below go on PATH, in a directory of their own ahead
+# of everything else. Putting the environment's whole bin/ there would also
+# replace system programs such as openssl and clear with the environment's.
+# The kernel is registered under /usr/local as well, so the kernel picker lists
+# it by name and a notebook that asks for "python3" gets this Python.
+ARG PYTHON_VERSION=3.13
+ENV PY_ENV=/opt/conda/envs/py
+RUN micromamba create -y -r /opt/conda -n py -c conda-forge "python=${PYTHON_VERSION}" pip \
+    && micromamba clean -y -a \
+    && ${PY_ENV}/bin/pip install --no-cache-dir bioblend ipykernel jupyter_client \
+        numpy pandas scipy scikit-learn matplotlib seaborn \
+        conda-pack \
+    && mkdir -p /opt/galaxy-vscode/python \
+    && for c in python python3 "python${PYTHON_VERSION}" pip pip3 ipython jupyter jupyter-kernelspec conda-pack; do \
+        [ -x "${PY_ENV}/bin/$c" ] && ln -s "${PY_ENV}/bin/$c" "/opt/galaxy-vscode/python/$c" || exit 1; \
+    done \
+    && ${PY_ENV}/bin/python -m ipykernel install --prefix /usr/local --name python3 \
+        --display-name "Python ${PYTHON_VERSION}" \
+    && chmod -R a+rX /opt/conda /opt/galaxy-vscode
+ENV PATH=/opt/galaxy-vscode/python:${PATH}
+# The Google Cloud CLI keeps using the system Python it was installed against.
+ENV CLOUDSDK_PYTHON=/usr/bin/python3
+
 # R, as binary packages from conda-forge, in a system-wide environment. It goes at
-# the END of PATH so that the environment's own python never shadows /usr/bin/python3
+# the END of PATH so that the environment's own python never shadows the one above
 # (the Jupyter extension's default interpreter).
 ENV R_ENV=/opt/conda/envs/r
 RUN micromamba create -y -r /opt/conda -n r -c conda-forge \
@@ -122,6 +144,16 @@ RUN f=/home/.openvscode-server/out/server-main.js \
     && sed -i 's/enableWorkspaceTrust:!this.f.args\["disable-workspace-trust"\]/&,configurationDefaults:{"workbench.startupEditor":"readme","extensions.autoUpdate":false,"extensions.autoCheckUpdates":false}/' "$f" \
     && grep -q 'configurationDefaults:{"workbench.startupEditor":"readme"' "$f"
 
+# Behind a proxy that sends "X-Forwarded-Port: 443" (or 80) the server tells the
+# browser that its address is "host:443", while the extension side names the
+# server "host". The two then disagree on the address of every file, and a
+# notebook cell runs but never shows a run number or any output ("Notebook not
+# found" in the extension host log). Leave a default port out of the address.
+RUN f=/home/.openvscode-server/out/server-main.js \
+    && grep -q 'u&&(l=a(l,u))' "$f" \
+    && sed -i 's/u&&(l=a(l,u))/u\&\&u!=="443"\&\&u!=="80"\&\&(l=a(l,u))/' "$f" \
+    && grep -q 'u&&u!=="443"&&u!=="80"&&(l=a(l,u))' "$f"
+
 COPY start.sh /opt/galaxy-vscode/start.sh
 COPY bin/ /opt/galaxy-vscode/bin/
 RUN chmod -R a+rX /opt/galaxy-vscode
@@ -137,9 +169,13 @@ ENV GALAXY_VSCODE_IMAGE=${IMAGE_REF}
 RUN python3 -c "import bioblend, ipykernel, numpy, pandas, scipy, sklearn, matplotlib, seaborn" \
     && conda-pack --version >/dev/null \
     && batch --help >/dev/null \
+    && galaxy-run --help >/dev/null \
+    && bucket --help >/dev/null \
     && gcloud --version >/dev/null \
     && micromamba --version >/dev/null \
-    && [ "$(command -v python3)" = /usr/bin/python3 ] \
+    && [ "$(command -v python3)" = /opt/galaxy-vscode/python/python3 ] \
+    && python3 -c "import sys; assert sys.prefix == '/opt/conda/envs/py', sys.prefix" \
+    && jupyter kernelspec list | grep -q python3 \
     && ! command -v sudo >/dev/null \
     && [ -z "$(find / -xdev -type f -perm /6000)" ] \
     && Rscript -e 'library(languageserver); library(IRkernel); library(httpgd)' \
