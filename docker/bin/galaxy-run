@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Run a Galaxy tool on datasets in the current history.
 
-Usage: galaxy-run <tool> [name=value ...] [--get] [--no-wait] [--dry-run]
+Usage: galaxy-run <tool> [name=value ...] [--cpu <n>] [--mem <GB>] [--gpu]
+                         [--get] [--no-wait] [--dry-run]
        galaxy-run --show <tool>
 
 <tool> is a tool id ("Filter1") or the tool's exact name ("Filter"). Each
@@ -13,6 +14,7 @@ several values to one parameter.
 
     galaxy-run Filter1 input=@de_results.tsv cond='c6<0.05' header_lines=1
     galaxy-run Cut1 input=@7 columnList=c1,c2,c6 delimiter=T --get
+    galaxy-run Filter1 input=@de_results.tsv cond='c6<0.05' --cpu 2 --mem 8
 
 Parameters inside a conditional, a section or a repeat are written the way
 --show prints them, for example "cond|type=x" or "queries_0|input2=@4".
@@ -21,9 +23,16 @@ The job is an ordinary Galaxy job: it appears in the history and runs wherever
 Galaxy sends it. galaxy-run waits for it and prints its states.
 
   --show      list the tool's parameters and defaults; nothing is run
+  --cpu <n>   ask for this many cores for the job
+  --mem <GB>  ask for this much memory for the job, in gigabytes
+  --gpu       ask for a GPU for the job
   --get       when the job is done, copy its outputs to the current directory
   --no-wait   submit the job and return
   --dry-run   print what would be sent to Galaxy; nothing is run
+
+--cpu, --mem and --gpu fill in the tool form's "Job Resource Parameters"
+(processors, mem and gpus). They only work on a Galaxy that offers those for
+the tool, and where the job then runs is up to that Galaxy.
 
 Uses GALAXY_URL, API_KEY and HISTORY_ID, which Galaxy sets for the session.
 """
@@ -150,6 +159,33 @@ def build_inputs(gi, history_id, pairs):
     return inputs, datasets
 
 
+def resource_inputs(tool, args):
+    """The job resource parameters for --cpu, --mem and --gpu; empty when none is given."""
+    wanted = {"processors": args.cpu, "mem": args.mem, "gpus": "true" if args.gpu else None}
+    wanted = {name: value for name, value in wanted.items() if value is not None}
+    if not wanted:
+        return {}
+    group = next((p for p in tool.get("inputs", [])
+                  if p.get("type") == "conditional" and p.get("name") == "__job_resource"), None)
+    if group is None:
+        fail(f"this Galaxy has no job resource parameters for {tool['name']}, "
+             "so --cpu, --mem and --gpu cannot be used with it")
+    offered = {p.get("name") for case in group.get("cases", []) for p in case.get("inputs", [])}
+    flags = {"processors": "--cpu", "mem": "--mem", "gpus": "--gpu"}
+    missing = [flags[name] for name in wanted if name not in offered]
+    if missing:
+        fail(f"this Galaxy does not let a job ask for that: {', '.join(missing)}")
+    inputs = {"__job_resource|__job_resource__select": "yes"}
+    inputs.update({f"__job_resource|{name}": value for name, value in wanted.items()})
+    return inputs
+
+
+def positive(text):
+    if not text.isdigit() or int(text) < 1:
+        raise argparse.ArgumentTypeError(f"'{text}' is not a whole number of 1 or more")
+    return int(text)
+
+
 def save_name(dataset):
     # Same rule as galaxy-get: a name without an extension gets the Galaxy type added.
     name = dataset["name"].replace("/", "_")
@@ -164,8 +200,10 @@ def main(argv):
     parser = argparse.ArgumentParser(prog="galaxy-run", add_help=False)
     parser.add_argument("tool")
     parser.add_argument("pairs", nargs="*")
-    for flag in ("--show", "--get", "--no-wait", "--dry-run"):
+    for flag in ("--show", "--get", "--no-wait", "--dry-run", "--gpu"):
         parser.add_argument(flag, action="store_true")
+    parser.add_argument("--cpu", type=positive)
+    parser.add_argument("--mem", type=positive)
     args = parser.parse_intermixed_args(argv[1:])
 
     try:
@@ -180,9 +218,16 @@ def main(argv):
         return 0
 
     inputs, datasets = build_inputs(gi, history_id, args.pairs)
+    resources = resource_inputs(tool, args)
+    if any(name.startswith("__job_resource|") for name in inputs) and resources:
+        fail("use either --cpu, --mem and --gpu or the __job_resource parameters, not both")
+    inputs.update(resources)
     print(f"tool:   {tool['name']} ({tool['id']}, version {tool['version']})")
     for d in datasets:
         print(f"input:  {d['hid']}: {d['name']}")
+    if resources:
+        asked = [f"{name.split('|')[1]}={value}" for name, value in resources.items() if not name.endswith("select")]
+        print(f"asks:   {', '.join(asked)}")
     if args.dry_run:
         print(json.dumps(inputs, indent=2))
         return 0

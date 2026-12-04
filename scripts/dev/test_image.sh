@@ -72,10 +72,13 @@ check "input link" "$(readlink "$JOB/workspace/inputs/regions.bed")" /jobdir/inp
 check "workspace README written" "$(ls "$JOB/workspace/README.md" > /dev/null 2>&1 && echo yes)" yes
 check "README leaves out Batch off Google Cloud" "$(grep -c -e 'send it to Batch' -e 'gcloud auth revoke' "$JOB/workspace/README.md" | tr -d ' ')" 1
 check "Machine settings.json written" "$(ls "$JOB/home/data/Machine/settings.json" > /dev/null 2>&1 && echo yes)" yes
+# The terminal's shell: /bin/sh would leave it without arrow keys and history.
+check "the server runs with SHELL=/bin/bash" "$(docker exec "$CID" sh -c 'for e in /proc/[0-9]*/environ; do tr "\\0" "\\n" < $e 2>/dev/null | grep "^SHELL="; done | sort -u' | tr '\n' ' ')" "SHELL=/bin/bash "
 # Settings the browser would otherwise take from its own storage: sent in the page.
 page=$(curl -s "http://localhost:$PORT/galaxy/its/ep/1/tok/")
 check "workspace trust is off in the page configuration" "$(echo "$page" | grep -c 'enableWorkspaceTrust&quot;:false')" 1
 check "extension auto-update is off in the page configuration" "$(echo "$page" | grep -c 'extensions.autoUpdate&quot;:false')" 1
+check "chat features are off in the page configuration" "$(echo "$page" | grep -c 'chat.disableAIFeatures&quot;:true')" 1
 check "the README is the startup editor in the page configuration" "$(echo "$page" | grep -c 'workbench.startupEditor&quot;:&quot;readme')" 1
 # A proxy's default port must not end up in the address the browser is given
 # (notebook output breaks when it does); any other port must.

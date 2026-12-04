@@ -28,7 +28,13 @@ export MAMBA_ROOT_PREFIX="$HOME/micromamba"
 
 mkdir -p "$HOME/data/Machine" "$HOME/server" "$WORKSPACE/inputs" "$WORKSPACE/outputs"
 
-# Shell for the integrated terminal.
+# Shell for the integrated terminal. The session's user has no passwd entry, so
+# without SHELL the editor falls back to /bin/sh, which has no line editing: no
+# arrow keys, history or tab completion.
+export SHELL=/bin/bash
+# Ubuntu's /etc/bash.bashrc runs "groups" for a sudo hint, which complains that
+# the session's group has no name. This file makes it skip that.
+touch "$HOME/.hushlogin"
 cat > "$HOME/.bashrc" <<EOF
 export PATH="/opt/galaxy-vscode/bin:\$PATH"
 export MAMBA_ROOT_PREFIX="$MAMBA_ROOT_PREFIX"
@@ -44,8 +50,8 @@ echo 'source ~/.bashrc' > "$HOME/.bash_profile"
 # settings in the browser's own storage and never reads a User/settings.json on
 # the server. Settings that VS Code only accepts as User settings cannot be set
 # here: workspace trust and telemetry are switched off on the command line below,
-# and extension auto-update and the startup editor (the workspace README) are set
-# in the Dockerfile.
+# and extension auto-update, the startup editor (the workspace README) and the
+# Chat panel are set in the Dockerfile.
 if [[ ! -e "$HOME/data/Machine/settings.json" ]]; then
     cat > "$HOME/data/Machine/settings.json" <<EOF
 {
@@ -54,9 +60,7 @@ if [[ ! -e "$HOME/data/Machine/settings.json" ]]; then
     "r.rterm.linux": "${R_ENV:-/opt/conda/envs/r}/bin/R",
     "r.plot.useHttpgd": true,
     "workbench.tips.enabled": false,
-    "chat.disableAIFeatures": true,
-    "chat.commandCenter.enabled": false,
-    "workbench.secondarySideBar.defaultVisibility": "hidden"
+    "terminal.integrated.defaultProfile.linux": "bash"
 }
 EOF
 fi
@@ -111,6 +115,13 @@ history. `galaxy-run --show <tool>` lists the tool's parameters:
 
 ```
 galaxy-run Filter1 input=@result.tsv cond='c6<0.05' header_lines=1 --get
+```
+
+`--cpu <n>`, `--mem <GB>` and `--gpu` ask for cores, memory and a GPU for the
+job, where this Galaxy offers "Job Resource Parameters" on the tool form:
+
+```
+galaxy-run Filter1 input=@result.tsv cond='c6<0.05' header_lines=1 --cpu 2 --mem 8
 ```
 
 `<dataset>` is a history item number (the "3" in "3: my.fasta"), a dataset id

@@ -137,11 +137,14 @@ RUN SUDO_FORCE_REMOVE=yes apt-get purge -y sudo \
 # extensions update themselves at the start of every session, to versions this
 # image was never tested with. The startup editor is here as well: the Machine
 # settings reach the browser only after it has already chosen what to open, so
-# from there the workspace README would not open on a first visit. The grep fails the build if a new editor version
-# no longer has the text being extended.
+# from there the workspace README would not open on a first visit. The same
+# goes for the Chat panel ("Build with agent mode"): set from the Machine
+# settings it was still open on a first visit, so it is switched off here. The
+# grep fails the build if a new editor version no longer has the text being
+# extended.
 RUN f=/home/.openvscode-server/out/server-main.js \
     && grep -q 'enableWorkspaceTrust:!this.f.args\["disable-workspace-trust"\]' "$f" \
-    && sed -i 's/enableWorkspaceTrust:!this.f.args\["disable-workspace-trust"\]/&,configurationDefaults:{"workbench.startupEditor":"readme","extensions.autoUpdate":false,"extensions.autoCheckUpdates":false}/' "$f" \
+    && sed -i 's/enableWorkspaceTrust:!this.f.args\["disable-workspace-trust"\]/&,configurationDefaults:{"workbench.startupEditor":"readme","extensions.autoUpdate":false,"extensions.autoCheckUpdates":false,"chat.disableAIFeatures":true,"chat.commandCenter.enabled":false,"workbench.secondarySideBar.defaultVisibility":"hidden"}/' "$f" \
     && grep -q 'configurationDefaults:{"workbench.startupEditor":"readme"' "$f"
 
 # Behind a proxy that sends "X-Forwarded-Port: 443" (or 80) the server tells the
