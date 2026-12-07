@@ -2,7 +2,7 @@
 """Run a Galaxy tool on datasets in the current history.
 
 Usage: galaxy-run <tool> [name=value ...] [--cpu <n>] [--mem <GB>] [--gpu]
-                         [--get] [--no-wait] [--dry-run]
+                         [--walltime <time>] [--get] [--no-wait] [--dry-run]
        galaxy-run --show <tool>
 
 <tool> is a tool id ("Filter1") or the tool's exact name ("Filter"). Each
@@ -26,12 +26,15 @@ Galaxy sends it. galaxy-run waits for it and prints its states.
   --cpu <n>   ask for this many cores for the job
   --mem <GB>  ask for this much memory for the job, in gigabytes
   --gpu       ask for a GPU for the job
+  --walltime <time>
+              the longest the job may run, such as 90m, 24h or 2d; --time is
+              the same option
   --get       when the job is done, copy its outputs to the current directory
   --no-wait   submit the job and return
   --dry-run   print what would be sent to Galaxy; nothing is run
 
---cpu, --mem and --gpu fill in the tool form's "Job Resource Parameters"
-(processors, mem and gpus). They only work on a Galaxy that offers those for
+--cpu, --mem, --gpu and --walltime fill in the tool form's "Job Resource
+Parameters" (processors, mem, gpus and walltime). They only work on a Galaxy that offers those for
 the tool, and where the job then runs is up to that Galaxy.
 
 Uses GALAXY_URL, API_KEY and HISTORY_ID, which Galaxy sets for the session.
@@ -160,8 +163,9 @@ def build_inputs(gi, history_id, pairs):
 
 
 def resource_inputs(tool, args):
-    """The job resource parameters for --cpu, --mem and --gpu; empty when none is given."""
-    wanted = {"processors": args.cpu, "mem": args.mem, "gpus": "true" if args.gpu else None}
+    """The job resource parameters for --cpu, --mem, --gpu and --walltime; empty when none is given."""
+    wanted = {"processors": args.cpu, "mem": args.mem, "gpus": "true" if args.gpu else None,
+              "walltime": args.walltime}
     wanted = {name: value for name, value in wanted.items() if value is not None}
     if not wanted:
         return {}
@@ -169,9 +173,9 @@ def resource_inputs(tool, args):
                   if p.get("type") == "conditional" and p.get("name") == "__job_resource"), None)
     if group is None:
         fail(f"this Galaxy has no job resource parameters for {tool['name']}, "
-             "so --cpu, --mem and --gpu cannot be used with it")
+             "so --cpu, --mem, --gpu and --walltime cannot be used with it")
     offered = {p.get("name") for case in group.get("cases", []) for p in case.get("inputs", [])}
-    flags = {"processors": "--cpu", "mem": "--mem", "gpus": "--gpu"}
+    flags = {"processors": "--cpu", "mem": "--mem", "gpus": "--gpu", "walltime": "--walltime"}
     missing = [flags[name] for name in wanted if name not in offered]
     if missing:
         fail(f"this Galaxy does not let a job ask for that: {', '.join(missing)}")
@@ -204,6 +208,7 @@ def main(argv):
         parser.add_argument(flag, action="store_true")
     parser.add_argument("--cpu", type=positive)
     parser.add_argument("--mem", type=positive)
+    parser.add_argument("--walltime", "--time")
     args = parser.parse_intermixed_args(argv[1:])
 
     try:
@@ -220,7 +225,7 @@ def main(argv):
     inputs, datasets = build_inputs(gi, history_id, args.pairs)
     resources = resource_inputs(tool, args)
     if any(name.startswith("__job_resource|") for name in inputs) and resources:
-        fail("use either --cpu, --mem and --gpu or the __job_resource parameters, not both")
+        fail("use either --cpu, --mem, --gpu and --walltime or the __job_resource parameters, not both")
     inputs.update(resources)
     print(f"tool:   {tool['name']} ({tool['id']}, version {tool['version']})")
     for d in datasets:

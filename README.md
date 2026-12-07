@@ -51,7 +51,7 @@ Nothing installs them for you.
 `--tool-path` is Galaxy's `tool_path`, usually `<galaxy root>/tools`. The
 installer writes `<tool-path>/interactive/vscode/` and prints the remaining
 steps. Add `--container IMAGE` to use an image other than the default
-`ksuderman/galaxy-vscode:1.105.1-19`.
+`ksuderman/galaxy-vscode:1.105.1-20`.
 
 To install by hand, copy `tool/` to that directory and edit the tokens in
 `macros.xml`:
@@ -209,8 +209,9 @@ the history:
 Collections are not supported as inputs.
 
 `--cpu <n>`, `--mem <GB>` and `--gpu` ask for cores, memory and a GPU for the
-job. They fill in the "Job Resource Parameters" of the tool form (`processors`,
-`mem`, `gpus`), so they only work on a Galaxy that offers those, and what the
+job, and `--walltime <time>` (or `--time`) sets the longest it may run, such as
+`90m`, `24h` or `2d`. They fill in the "Job Resource Parameters" of the tool
+form (`processors`, `mem`, `gpus`, `walltime`), so they only work on a Galaxy that offers those, and what the
 request leads to (a bigger pod, another cluster, a cloud batch service) is
 decided by that Galaxy's job rules:
 
@@ -499,7 +500,7 @@ pulled a tag will not see it change. Then pass the image to `install.sh
 both modes. To try the image by hand:
 
     docker run --rm -e EP_PATH=/galaxy/interactivetool/ep/1/t -w /jobdir -v $PWD:/jobdir \
-        --user 10001:10001 -p 3000:3000 ksuderman/galaxy-vscode:1.105.1-19
+        --user 10001:10001 -p 3000:3000 ksuderman/galaxy-vscode:1.105.1-20
     # open http://localhost:3000/galaxy/interactivetool/ep/1/t/
     # domain mode: -e EP_PATH=/ and open http://localhost:3000/
 

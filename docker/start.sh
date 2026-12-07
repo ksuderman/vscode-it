@@ -118,7 +118,8 @@ galaxy-run Filter1 input=@result.tsv cond='c6<0.05' header_lines=1 --get
 ```
 
 `--cpu <n>`, `--mem <GB>` and `--gpu` ask for cores, memory and a GPU for the
-job, where this Galaxy offers "Job Resource Parameters" on the tool form:
+job, and `--walltime <time>` (or `--time`) sets the longest it may run, such as
+`90m` or `24h`, where this Galaxy offers "Job Resource Parameters" on the tool form:
 
 ```
 galaxy-run Filter1 input=@result.tsv cond='c6<0.05' header_lines=1 --cpu 2 --mem 8
