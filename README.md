@@ -51,7 +51,7 @@ Nothing installs them for you.
 `--tool-path` is Galaxy's `tool_path`, usually `<galaxy root>/tools`. The
 installer writes `<tool-path>/interactive/vscode/` and prints the remaining
 steps. Add `--container IMAGE` to use an image other than the default
-`ksuderman/galaxy-vscode:1.105.1-20`.
+`ksuderman/galaxy-vscode:1.105.1-21`.
 
 To install by hand, copy `tool/` to that directory and edit the tokens in
 `macros.xml`:
@@ -198,6 +198,13 @@ three helpers that use them:
 `<dataset>` is a history item number (the "3" in "3: my.fasta"), a dataset id
 or an exact dataset name. `bioblend` is installed for anything else.
 
+Both `galaxy-get` and `galaxy-put` work on the history the tool was launched
+from. `--history <history>` (or `--hid`) names another one, by history id or by
+the exact name of one of your histories:
+
+    galaxy-get 3 --history "RNA-seq run 2"      # item 3 of that history
+    galaxy-put result.tsv --history f2db41e1fa331b3e
+
 `galaxy-run` starts an ordinary Galaxy job and waits for it. `<tool>` is a tool
 id or the tool's exact name, and a value that starts with `@` is a dataset in
 the history:
@@ -310,6 +317,8 @@ working.
 Batch compute is billed to the Google Cloud project separately. It needs a
 bucket that this session can write to: name it in the "Google Cloud Storage
 bucket for Batch jobs" box when launching the tool, or pass `--bucket`.
+Jobs go to this machine's project and region unless `--project` and `--region`
+or the `PROJECT` and `REGION` variables say otherwise.
 
 #### Example: summarize a table
 
@@ -500,7 +509,7 @@ pulled a tag will not see it change. Then pass the image to `install.sh
 both modes. To try the image by hand:
 
     docker run --rm -e EP_PATH=/galaxy/interactivetool/ep/1/t -w /jobdir -v $PWD:/jobdir \
-        --user 10001:10001 -p 3000:3000 ksuderman/galaxy-vscode:1.105.1-20
+        --user 10001:10001 -p 3000:3000 ksuderman/galaxy-vscode:1.105.1-21
     # open http://localhost:3000/galaxy/interactivetool/ep/1/t/
     # domain mode: -e EP_PATH=/ and open http://localhost:3000/
 

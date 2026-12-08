@@ -52,6 +52,11 @@ check "python3, R, gcloud, micromamba, conda-pack, batch, galaxy-run, bucket on 
 out=$(docker run --rm $P -e GALAXY_BATCH_BUCKET=gs://b -e GALAXY_BATCH_PROJECT=p -e GALAXY_BATCH_REGION=r "$IMG" \
     /bin/sh -c 'batch run --dry-run --cpus 2 Rscript x.R | grep -c -e "\"imageUri\": \"$GALAXY_VSCODE_IMAGE\"" -e "\"cpuMilli\": 2000"')
 check "batch run --dry-run uses this image and the requested CPUs" "$out" 2
+out=$(docker run --rm $P -e GALAXY_BATCH_BUCKET=gs://b -e GALAXY_BATCH_NETWORK=n -e PROJECT=p2 -e REGION=r2 "$IMG" \
+    /bin/sh -c 'batch run --dry-run Rscript x.R | grep -c -e "regions/r2\"" -e "projects/p2/global/networks/n\""')
+check "batch takes the project and region from PROJECT and REGION" "$out" 2
+out=$(docker run --rm $P "$IMG" /bin/sh -c 'galaxy-get --help | grep -c -e --history; galaxy-put --help | grep -c -e --history' | tr "\n" " ")
+check "galaxy-get and galaxy-put offer --history" "$out" "2 2 "
 out=$(docker run --rm $P "$IMG" python3 -c 'import bioblend, ipykernel, numpy, pandas, scipy, sklearn, matplotlib, seaborn; print("IMPORTS-OK")' 2>&1 | tail -1)
 check "python data stack imports" "$out" IMPORTS-OK
 out=$(docker run --rm $P "$IMG" /bin/sh -c 'python3 -c "import sys; print(\"%d.%d\" % sys.version_info[:2])"; jupyter kernelspec list | grep -c -E "^ *(python3|ir) "; gcloud --version > /dev/null 2>&1 && echo gcloud-ok' 2>/dev/null | tr '\n' ' ')
@@ -74,6 +79,7 @@ check "README leaves out Batch off Google Cloud" "$(grep -c -e 'send it to Batch
 check "Machine settings.json written" "$(ls "$JOB/home/data/Machine/settings.json" > /dev/null 2>&1 && echo yes)" yes
 # The terminal's shell: /bin/sh would leave it without arrow keys and history.
 check "the server runs with SHELL=/bin/bash" "$(docker exec "$CID" sh -c 'for e in /proc/[0-9]*/environ; do tr "\\0" "\\n" < $e 2>/dev/null | grep "^SHELL="; done | sort -u' | tr '\n' ' ')" "SHELL=/bin/bash "
+check "the terminal prompt is the directory name, a space and \$>" "$(docker exec -e HOME=/jobdir/home "$CID" bash -ic 'cd /tmp && echo "${PS1@P}"' 2>/dev/null)" 'tmp $> '
 # Settings the browser would otherwise take from its own storage: sent in the page.
 page=$(curl -s "http://localhost:$PORT/galaxy/its/ep/1/tok/")
 check "workspace trust is off in the page configuration" "$(echo "$page" | grep -c 'enableWorkspaceTrust&quot;:false')" 1

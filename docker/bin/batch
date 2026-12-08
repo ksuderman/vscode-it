@@ -34,8 +34,8 @@ Options for run:
 
 Settings, each with an option for run and an environment variable:
   --bucket            GALAXY_BATCH_BUCKET           required; the tool form sets it
-  --project           GALAXY_BATCH_PROJECT          default: this VM's project
-  --region            GALAXY_BATCH_REGION           default: this VM's region
+  --project           GALAXY_BATCH_PROJECT          or PROJECT; default: this VM's project
+  --region            GALAXY_BATCH_REGION           or REGION; default: this VM's region
   --service-account   GALAXY_BATCH_SERVICE_ACCOUNT  default: this VM's service account
   --network           GALAXY_BATCH_NETWORK          default: this VM's network
   --subnet            GALAXY_BATCH_SUBNET           default: this VM's subnet, where known
@@ -84,6 +84,8 @@ def gcloud(*args, capture=False):
 
 def setting(args, name, lookup=None):
     value = getattr(args, name, None) or os.environ.get(f"GALAXY_BATCH_{name.upper()}")
+    if not value and name in ("project", "region"):
+        value = os.environ.get(name.upper())  # the plain names, where the user or the server sets them
     if not value and lookup:
         value = lookup()
     return value

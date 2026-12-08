@@ -40,7 +40,7 @@ export PATH="/opt/galaxy-vscode/bin:\$PATH"
 export MAMBA_ROOT_PREFIX="$MAMBA_ROOT_PREFIX"
 eval "\$(micromamba shell hook -s bash)"
 cd "$WORKSPACE"
-PS1='\w \$ '
+PS1='\W \$> '
 alias ll='ls -l'
 EOF
 echo 'source ~/.bashrc' > "$HOME/.bash_profile"
@@ -108,6 +108,9 @@ galaxy-get <dataset>  [destination]   # copy a dataset from the history here
 galaxy-put <file> [<file> ...]        # upload files to the history now
 galaxy-run <tool> [name=value ...]    # run a Galaxy tool on history datasets
 ```
+
+`galaxy-get` and `galaxy-put` use this history. Add `--history <history>` (or
+`--hid`) for another one, by history id or by the exact name of one of yours.
 
 `galaxy-run` starts an ordinary Galaxy job and waits for it. `<tool>` is a tool
 id or the tool's exact name; a value that starts with `@` is a dataset in the
@@ -235,6 +238,8 @@ working.
 Batch compute is billed to the Google Cloud project separately. It needs a
 bucket that this session can write to: name it in the "Google Cloud Storage
 bucket for Batch jobs" box when launching the tool, or pass `--bucket`.
+Jobs go to this machine's project and region unless `--project` and `--region`
+or the `PROJECT` and `REGION` variables say otherwise.
 
 ### Example: summarize a table
 

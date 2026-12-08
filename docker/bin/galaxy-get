@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Copy a dataset from the current Galaxy history into the workspace.
 
-Usage: galaxy-get <dataset> [destination]
+Usage: galaxy-get <dataset> [destination] [--history <history>]
 
 <dataset> is a history item number (the "3" in "3: my.fasta"), a dataset id or an
 exact dataset name. When several datasets share a name the newest one is used.
@@ -9,9 +9,14 @@ exact dataset name. When several datasets share a name the newest one is used.
 The file keeps the dataset's name; a name without an extension gets the dataset's
 Galaxy type added ("Filter on data 3" is saved as "Filter on data 3.tabular").
 
+--history <history> (or --hid) takes the dataset from another history instead
+of the current one. <history> is a history id (the last part of the address of
+"View history" in Galaxy) or the exact name of one of your histories.
+
 Uses GALAXY_URL, API_KEY and HISTORY_ID, which Galaxy sets for the session.
 """
 
+import argparse
 import os
 import sys
 
@@ -33,8 +38,22 @@ def resolve(gi, history_id, target):
         if not hits:
             hits = [d for d in contents if d["name"] == target]
     if not hits:
-        fail(f"no dataset '{target}' in the current history")
+        fail(f"no dataset '{target}' in the history")
     return sorted(hits, key=lambda d: d["hid"])[-1]
+
+
+def history(gi, wanted, default):
+    """The id of the history named by --history: an id or an exact name."""
+    if not wanted:
+        return default
+    mine = gi.histories.get_histories()
+    if any(h["id"] == wanted for h in mine):
+        return wanted
+    named = [h for h in mine if h["name"] == wanted]
+    if len(named) > 1:
+        fail(f"{len(named)} histories are named '{wanted}'; use the history id instead")
+    # Anything else is taken as the id of a history shared by someone else.
+    return named[0]["id"] if named else wanted
 
 
 def main(argv):
@@ -46,8 +65,15 @@ def main(argv):
     except KeyError as e:
         fail(f"{e.args[0]} is not set; this helper only works inside the Galaxy VS Code tool")
 
+    parser = argparse.ArgumentParser(prog="galaxy-get", add_help=False)
+    parser.add_argument("dataset")
+    parser.add_argument("destination", nargs="?", default=".")
+    parser.add_argument("--history", "--hid")
+    args = parser.parse_intermixed_args(argv[1:])
+
     gi = GalaxyInstance(url=url, key=key)
-    dataset = resolve(gi, history_id, argv[1])
+    history_id = history(gi, args.history, history_id)
+    dataset = resolve(gi, history_id, args.dataset)
     if dataset["state"] != "ok":
         fail(f"dataset {dataset['hid']}: {dataset['name']} is in state '{dataset['state']}', not 'ok'")
 
@@ -57,7 +83,7 @@ def main(argv):
     ext = dataset.get("extension") or dataset.get("file_ext")
     if ext and not os.path.splitext(name)[1]:
         name = f"{name}.{ext}"
-    destination = argv[2] if len(argv) > 2 else "."
+    destination = args.destination
     path = os.path.join(destination, name) if os.path.isdir(destination) else destination
 
     gi.datasets.download_dataset(dataset["id"], file_path=path, use_default_filename=False)
@@ -69,6 +95,10 @@ if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv))
     except ConnectionError as e:
+        if any(a.startswith(("--history", "--hid")) for a in sys.argv) and "error 40" in str(e) \
+                and "error 401" not in str(e):
+            fail(f"Galaxy refused the request: {str(e).split(': {', 1)[0][:300]}\n"
+                 "Check the history id, and that the history is yours or shared with you.")
         # Typically GALAXY_URL is Galaxy's public address and that address does not
         # accept API keys from here (behind Terra it only admits browser sessions).
         detail = str(e).split(": {", 1)[0][:300]

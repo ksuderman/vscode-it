@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
 """Upload files to the current Galaxy history right away.
 
-Usage: galaxy-put <file> [<file> ...]
+Usage: galaxy-put <file> [<file> ...] [--history <history>]
 
 Files saved under workspace/outputs/ are imported automatically when the tool is
 stopped; use this for anything you want in the history before then. The datatype
 is sniffed by Galaxy.
 
+--history <history> (or --hid) uploads to another history instead of the
+current one. <history> is a history id (the last part of the address of "View
+history" in Galaxy) or the exact name of one of your histories.
+
 Uses GALAXY_URL, API_KEY and HISTORY_ID, which Galaxy sets for the session.
 """
 
+import argparse
 import os
 import sys
 
@@ -22,6 +27,20 @@ def fail(message):
     sys.exit(1)
 
 
+def history(gi, wanted, default):
+    """The id of the history named by --history: an id or an exact name."""
+    if not wanted:
+        return default
+    mine = gi.histories.get_histories()
+    if any(h["id"] == wanted for h in mine):
+        return wanted
+    named = [h for h in mine if h["name"] == wanted]
+    if len(named) > 1:
+        fail(f"{len(named)} histories are named '{wanted}'; use the history id instead")
+    # Anything else is taken as the id of a history shared by someone else.
+    return named[0]["id"] if named else wanted
+
+
 def main(argv):
     if len(argv) < 2 or argv[1] in ("-h", "--help"):
         print(__doc__.strip())
@@ -31,12 +50,18 @@ def main(argv):
     except KeyError as e:
         fail(f"{e.args[0]} is not set; this helper only works inside the Galaxy VS Code tool")
 
-    missing = [f for f in argv[1:] if not os.path.isfile(f)]
+    parser = argparse.ArgumentParser(prog="galaxy-put", add_help=False)
+    parser.add_argument("files", nargs="+")
+    parser.add_argument("--history", "--hid")
+    args = parser.parse_intermixed_args(argv[1:])
+
+    missing = [f for f in args.files if not os.path.isfile(f)]
     if missing:
         fail(f"not a file: {', '.join(missing)}")
 
     gi = GalaxyInstance(url=url, key=key)
-    for path in argv[1:]:
+    history_id = history(gi, args.history, history_id)
+    for path in args.files:
         result = gi.tools.upload_file(path, history_id, file_name=os.path.basename(path))
         for output in result.get("outputs", []):
             print(f"{path} -> {output['hid']}: {output['name']}")
@@ -47,6 +72,10 @@ if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv))
     except ConnectionError as e:
+        if any(a.startswith(("--history", "--hid")) for a in sys.argv) and "error 40" in str(e) \
+                and "error 401" not in str(e):
+            fail(f"Galaxy refused the request: {str(e).split(': {', 1)[0][:300]}\n"
+                 "Check the history id, and that the history is yours or shared with you.")
         # Typically GALAXY_URL is Galaxy's public address and that address does not
         # accept API keys from here (behind Terra it only admits browser sessions).
         detail = str(e).split(": {", 1)[0][:300]
