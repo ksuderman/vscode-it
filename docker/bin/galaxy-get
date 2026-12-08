@@ -23,6 +23,8 @@ import sys
 from bioblend import ConnectionError
 from bioblend.galaxy import GalaxyInstance
 
+from _galaxy_http import NETWORK_ERRORS, pin
+
 
 def fail(message):
     print(f"galaxy-get: {message}", file=sys.stderr)
@@ -71,6 +73,7 @@ def main(argv):
     parser.add_argument("--history", "--hid")
     args = parser.parse_intermixed_args(argv[1:])
 
+    pin(url)
     gi = GalaxyInstance(url=url, key=key)
     history_id = history(gi, args.history, history_id)
     dataset = resolve(gi, history_id, args.dataset)
@@ -105,3 +108,5 @@ if __name__ == "__main__":
         fail(f"Galaxy at {os.environ.get('GALAXY_URL')} refused the request: {detail}\n"
              "If that address is not reachable from this session, the Galaxy administrator needs to set\n"
              "galaxy_infrastructure_url for interactive tools to an address inside the cluster.")
+    except NETWORK_ERRORS as e:
+        fail(f"could not reach Galaxy at {os.environ.get('GALAXY_URL')}: {str(e)[:300]}")

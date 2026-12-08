@@ -57,6 +57,32 @@ out=$(docker run --rm $P -e GALAXY_BATCH_BUCKET=gs://b -e GALAXY_BATCH_NETWORK=n
 check "batch takes the project and region from PROJECT and REGION" "$out" 2
 out=$(docker run --rm $P "$IMG" /bin/sh -c 'galaxy-get --help | grep -c -e --history; galaxy-put --help | grep -c -e --history' | tr "\n" " ")
 check "galaxy-get and galaxy-put offer --history" "$out" "2 2 "
+# A stand-in Galaxy on plain http that, like Galaxy behind Terra, redirects a
+# download to an https address on its own host and port.
+out=$(docker run --rm $P "$IMG" python3 -c '
+import sys, threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+sys.path.insert(0, "/opt/galaxy-vscode/bin")
+import requests
+from _galaxy_http import pin
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        if self.path == "/download":
+            self.send_response(302); self.send_header("Location", "https://127.0.0.1:%d/display" % port); self.end_headers()
+        else:
+            self.send_response(200); self.end_headers(); self.wfile.write(b"DATA")
+srv = HTTPServer(("127.0.0.1", 0), H); port = srv.server_address[1]
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+url = "http://127.0.0.1:%d" % port
+try:
+    requests.get(url + "/download", timeout=5); print("unpinned-ok")
+except requests.exceptions.SSLError:
+    print("unpinned-fails")
+pin(url)
+print(requests.get(url + "/download", timeout=5).text)
+' 2>&1 | tr "\n" " ")
+check "an https redirect to GALAXY_URL's own http port is followed over http" "$out" "unpinned-fails DATA "
 out=$(docker run --rm $P "$IMG" python3 -c 'import bioblend, ipykernel, numpy, pandas, scipy, sklearn, matplotlib, seaborn; print("IMPORTS-OK")' 2>&1 | tail -1)
 check "python data stack imports" "$out" IMPORTS-OK
 out=$(docker run --rm $P "$IMG" /bin/sh -c 'python3 -c "import sys; print(\"%d.%d\" % sys.version_info[:2])"; jupyter kernelspec list | grep -c -E "^ *(python3|ir) "; gcloud --version > /dev/null 2>&1 && echo gcloud-ok' 2>/dev/null | tr '\n' ' ')
